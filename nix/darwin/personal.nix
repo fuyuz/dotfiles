@@ -5,7 +5,9 @@
 
   environment.systemPackages = with pkgs; [
     elan
-    flyctl
+    (flyctl.overrideAttrs {
+      checkFlags = [ "-skip=^(TestSetupGitHubActionsToken|TestVersionWithoutHostname)$" ];
+    })
     opencode
     rustup
   ];

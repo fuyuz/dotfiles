@@ -251,6 +251,12 @@ require("lazy").setup({
 			--    That is to say, every time a new file is opened that is associated with
 			--    an lsp (for example, opening `main.rs` is associated with `rust_analyzer`) this
 			--    function will be executed to configure the current buffer
+			-- Nvim 既定の gr* があると、下の gr(参照一覧)が続きのキー待ちで遅れる。
+			for _, lhs in ipairs({ "gra", "grn", "grr", "gri", "grt", "grx" }) do
+				for _, mode in ipairs({ "n", "x" }) do
+					pcall(vim.keymap.del, mode, lhs)
+				end
+			end
 			vim.api.nvim_create_autocmd("LspAttach", {
 				group = vim.api.nvim_create_augroup("kickstart-lsp-attach", { clear = true }),
 				callback = function(event)
@@ -272,6 +278,9 @@ require("lazy").setup({
 					map("<leader>ca", vim.lsp.buf.code_action, "[C]ode [A]ction", { "n", "x" })
 					map("gD", vim.lsp.buf.declaration, "[G]oto [D]eclaration")
 					local client = vim.lsp.get_client_by_id(event.data.client_id)
+					if client and client.name == "clangd" then
+						map("gs", "<cmd>LspClangdSwitchSourceHeader<cr>", "[G]oto [S]ource/Header")
+					end
 					if client and client:supports_method(vim.lsp.protocol.Methods.textDocument_documentHighlight) then
 						local highlight_augroup =
 							vim.api.nvim_create_augroup("kickstart-lsp-highlight", { clear = false })
@@ -296,8 +305,10 @@ require("lazy").setup({
 						})
 					end
 					if client and client:supports_method(vim.lsp.protocol.Methods.textDocument_inlayHint) then
+						vim.lsp.inlay_hint.enable(true, { bufnr = event.buf })
 						map("<leader>th", function()
-							vim.lsp.inlay_hint.enable(not vim.lsp.inlay_hint.is_enabled({ bufnr = event.buf }))
+							local filter = { bufnr = event.buf }
+							vim.lsp.inlay_hint.enable(not vim.lsp.inlay_hint.is_enabled(filter), filter)
 						end, "[T]oggle Inlay [H]ints")
 					end
 				end,
@@ -317,6 +328,18 @@ require("lazy").setup({
 				-- mason に手で入れたものを automatic_enable が拾うのに任せない。
 				-- ここに並べたものが ensure_installed になる。
 				elixirls = {},
+				rust_analyzer = {
+					settings = { ["rust-analyzer"] = {} },
+					-- Bazel 管理のプロジェクト(rust-project.json)では cargo check が動かないので止める。
+					-- settings はクライアントと同じ表なので、その場で書き換える。
+					before_init = function(params, config)
+						local ra = config.settings["rust-analyzer"]
+						if config.root_dir and vim.uv.fs_stat(config.root_dir .. "/rust-project.json") then
+							ra.checkOnSave = false
+						end
+						params.initializationOptions = ra
+					end,
+				},
 			}
 			require("mason").setup()
 			local ensure_installed = vim.tbl_keys(servers or {})
@@ -338,6 +361,13 @@ require("lazy").setup({
 
 			-- LSPs not managed by Mason (installed system-wide via Nix)
 			vim.lsp.enable("gleam")
+
+			-- Xcode 同梱の clangd を使う。compile_commands.json / compile_flags.txt / .clangd を読む。
+			vim.lsp.config("clangd", {
+				cmd = { "clangd", "--background-index", "--header-insertion=never" },
+				filetypes = { "c", "cpp", "objc", "objcpp", "cuda" },
+			})
+			vim.lsp.enable("clangd")
 		end,
 	},
 
@@ -607,6 +637,9 @@ require("lazy").setup({
 			-- elixir と heex は vim syntax も無いので、素のテキストになる。
 			local want = {
 				"bash",
+				"c",
+				"capnp",
+				"cpp",
 				"css",
 				"diff",
 				"dockerfile",
@@ -625,7 +658,9 @@ require("lazy").setup({
 				"markdown_inline",
 				"nix",
 				"query",
+				"rust",
 				"sql",
+				"starlark",
 				"toml",
 				"vim",
 				"vimdoc",
@@ -724,6 +759,35 @@ require("lazy").setup({
 		dependencies = {
 			"nvim-tree/nvim-web-devicons",
 			"nvim-telescope/telescope.nvim",
+		},
+	},
+	{ -- explore LSP call hierarchies in a side panel
+		"fuyuz/flowline.nvim",
+		cmd = "Flowline",
+		keys = {
+			{ "<leader>co", "<Plug>(flowline-outgoing)", desc = "[C]alls: [O]utgoing (flowline)" },
+			{ "<leader>ci", "<Plug>(flowline-incoming)", desc = "[C]alls: [I]ncoming (flowline)" },
+			{ "<leader>ct", "<Plug>(flowline-toggle)", desc = "[C]alls: [T]oggle panel (flowline)" },
+		},
+	},
+	{ -- ask opencode about the code under the cursor or the selection
+		"fuyuz/opencode-peek.nvim",
+		cmd = { "OpencodePeek", "OpencodePeekClear", "OpencodePeekPanel" },
+		opts = { ui = { layout = "panel", panel_width = 0.4 } },
+		keys = {
+			{ "<leader>p", "<Plug>(opencode-peek)", mode = { "n", "x" }, desc = "[P]eek: ask opencode" },
+			{
+				"<leader>P",
+				"<Cmd>OpencodePeek このコードを日本語で説明して<CR>",
+				desc = "[P]eek: explain in Japanese",
+			},
+			{
+				"<leader>P",
+				":OpencodePeek このコードを日本語で説明して<CR>",
+				mode = "x",
+				silent = true,
+				desc = "[P]eek: explain selection in Japanese",
+			},
 		},
 	},
 }, {
